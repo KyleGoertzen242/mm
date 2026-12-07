@@ -1,21 +1,16 @@
 <!doctype html>
-
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1020">
-  <meta name="description" content="Local XMRig mining control and monitoring dashboard">
-  <title>XMRig — Local Control</title>
-  <link rel="stylesheet" href="./style.css">
+  <title>XMRig Local Control</title>
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <main class="shell">
     <header class="topbar">
-      <a class="brand" href="#">
-        <span class="brand-mark">X</span>
-        <span>XMRig <small>LOCAL CONTROL</small></span>
-      </a>
+      <a class="brand" href="#"><span class="brand-mark">X</span><span>XMRig <small>LOCAL CONTROL</small></span></a>
       <span class="local-pill"><i></i> LOCALHOST ONLY</span>
     </header>
 
@@ -23,29 +18,9 @@
       <div>
         <p class="eyebrow">MONERO MINER MANAGEMENT</p>
         <h1>Your miner.<br><span>Your machine.</span></h1>
-        <p class="sub">A secure local dashboard for starting, stopping and monitoring your own XMRig process.</p>
+        <p class="sub">A local dashboard for starting, stopping and monitoring your own XMRig process.</p>
       </div>
       <div class="orb"><div class="orb-inner">XMR</div></div>
-    </section>
-
-    <section class="panel connection-panel">
-      <div class="panel-title">
-        <span class="icon">⌁</span>
-        <div><h2>Connect your PC</h2><p>Automatic local server detection and secure browser pairing.</p></div>
-      </div>
-      <div class="connection-box">
-        <div class="connection-state">
-          <span id="connectionDot" class="dot"></span>
-          <strong id="connectionText">Checking for your PC…</strong>
-        </div>
-        <label for="apiToken">One-time browser pairing token</label>
-        <div class="token-row">
-          <input id="apiToken" type="password" placeholder="Only needed for the first connection" autocomplete="off" spellcheck="false">
-          <button id="connectBtn" class="btn primary" type="button">Pair browser</button>
-        </div>
-        <p id="connectionStatus" class="hint">Looking for your Windows Node.js server at 127.0.0.1:3000…</p>
-        <p class="small-note">After pairing, this browser remembers the token locally and reconnects automatically. Do not use a shared or public computer.</p>
-      </div>
     </section>
 
     <section class="status-card">
@@ -54,27 +29,17 @@
         <div class="pid" id="pidText">PID —</div>
       </div>
       <div class="actions">
-        <button id="startBtn" class="btn primary" type="button" disabled>▶ Start XMRig</button>
-        <button id="stopBtn" class="btn secondary" type="button" disabled>■ Stop miner</button>
+        <button id="startBtn" class="btn primary">▶ Start XMRig</button>
+        <button id="stopBtn" class="btn secondary" disabled>■ Stop miner</button>
       </div>
-      <p class="hint" id="runtimeText">Waiting for local backend detection.</p>
+      <p class="hint" id="runtimeText">Miner is not running.</p>
     </section>
 
     <section class="grid">
       <article class="panel">
-        <div class="panel-title"><span class="icon">⌁</span><div><h2>Mining statistics</h2><p>Live values from the XMRig HTTP API</p></div></div>
+        <div class="panel-title"><span class="icon">⌁</span><div><h2>Pool configuration</h2><p>Loaded from your config.json</p></div></div>
         <dl class="details">
-          <div><dt>Current hashrate</dt><dd id="hashrateText">—</dd></div>
-          <div><dt>Accepted shares</dt><dd id="acceptedText">—</dd></div>
-          <div><dt>Rejected shares</dt><dd id="rejectedText">—</dd></div>
-        </dl>
-        <p class="small-note">For live mining statistics, enable the local XMRig HTTP API in config.json. See setup notes in the downloaded package.</p>
-      </article>
-
-      <article class="panel">
-        <div class="panel-title"><span class="icon">⌁</span><div><h2>Pool configuration</h2><p>Loaded from your local config.json</p></div></div>
-        <dl class="details">
-          <div><dt>Pool</dt><dd id="pool">Not connected</dd></div>
+          <div><dt>Pool</dt><dd id="pool">Loading…</dd></div>
           <div><dt>Algorithm</dt><dd id="algorithm">—</dd></div>
           <div><dt>Coin</dt><dd id="coin">—</dd></div>
           <div><dt>Rig ID</dt><dd id="rig">—</dd></div>
@@ -82,25 +47,20 @@
           <div><dt>CPU mining</dt><dd id="cpu">—</dd></div>
         </dl>
       </article>
-    </section>
-
-    <section class="panel safety">
-      <div class="panel-title"><span class="icon">盾</span><div><h2>Local security</h2><p>Designed for your own PC</p></div></div>
-      <p>The Node.js control server listens exclusively on <code>127.0.0.1</code>. API commands require your private authorization token.</p>
-      <p class="small-note">The token file is stored beside server.js. Never publish it, config.json, your wallet address if private, or your XMRig executable in a public GitHub repository. The browser token is stored in local storage on this device.</p>
+      <article class="panel safety">
+        <div class="panel-title"><span class="icon">盾</span><div><h2>Local security</h2><p>Designed for your own PC</p></div></div>
+        <p>This control server listens only on <code>127.0.0.1</code>. It does not expose start/stop controls to the public internet or your local network.</p>
+        <p class="small-note">Keep XMRig and its configuration in this project folder. Do not publish your wallet configuration or executable in a public repository.</p>
+      </article>
     </section>
 
     <section class="panel console-panel">
-      <div class="console-head">
-        <div class="panel-title"><span class="icon">⌘</span><div><h2>Miner console</h2><p>Recent XMRig output from your PC</p></div></div>
-        <button id="clearBtn" class="text-btn" type="button">Clear view</button>
-      </div>
+      <div class="console-head"><div class="panel-title"><span class="icon">⌘</span><div><h2>Miner console</h2><p>Recent XMRig output</p></div></div><button id="clearBtn" class="text-btn">Clear view</button></div>
       <div id="console" class="console" aria-live="polite"><div class="placeholder">Waiting for XMRig output…</div></div>
     </section>
-
-    <footer>GitHub Pages dashboard · Windows local mining backend · XMRig</footer>
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <footer>Runs locally on your Windows PC · XMRig is a separate executable</footer>
+    <div id="toast" class="toast" role="status"></div>
   </main>
-  <script src="./app.js" defer></script>
+  <script src="/app.js"></script>
 </body>
 </html>
