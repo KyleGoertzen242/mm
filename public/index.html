@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1020">
+  <title>XMRig Local Control</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="#"><span class="brand-mark">X</span><span>XMRig <small>LOCAL CONTROL</small></span></a>
+      <span class="local-pill"><i></i> LOCALHOST ONLY</span>
+    </header>
+
+    <section class="hero">
+      <div>
+        <p class="eyebrow">MONERO MINER MANAGEMENT</p>
+        <h1>Your miner.<br><span>Your machine.</span></h1>
+        <p class="sub">A local dashboard for starting, stopping and monitoring your own XMRig process.</p>
+      </div>
+      <div class="orb"><div class="orb-inner">XMR</div></div>
+    </section>
+
+    <section class="status-card">
+      <div class="status-head">
+        <div><p class="eyebrow">PROCESS STATUS</p><div class="status-line"><span id="statusDot" class="dot"></span><strong id="statusText">Checking…</strong></div></div>
+        <div class="pid" id="pidText">PID —</div>
+      </div>
+      <div class="actions">
+        <button id="startBtn" class="btn primary">▶ Start XMRig</button>
+        <button id="stopBtn" class="btn secondary" disabled>■ Stop miner</button>
+      </div>
+      <p class="hint" id="runtimeText">Miner is not running.</p>
+    </section>
+
+    <section class="grid">
+      <article class="panel">
+        <div class="panel-title"><span class="icon">⌁</span><div><h2>Pool configuration</h2><p>Loaded from your config.json</p></div></div>
+        <dl class="details">
+          <div><dt>Pool</dt><dd id="pool">Loading…</dd></div>
+          <div><dt>Algorithm</dt><dd id="algorithm">—</dd></div>
+          <div><dt>Coin</dt><dd id="coin">—</dd></div>
+          <div><dt>Rig ID</dt><dd id="rig">—</dd></div>
+          <div><dt>TLS</dt><dd id="tls">—</dd></div>
+          <div><dt>CPU mining</dt><dd id="cpu">—</dd></div>
+        </dl>
+      </article>
+      <article class="panel safety">
+        <div class="panel-title"><span class="icon">盾</span><div><h2>Local security</h2><p>Designed for your own PC</p></div></div>
+        <p>This control server listens only on <code>127.0.0.1</code>. It does not expose start/stop controls to the public internet or your local network.</p>
+        <p class="small-note">Keep XMRig and its configuration in this project folder. Do not publish your wallet configuration or executable in a public repository.</p>
+      </article>
+    </section>
+
+    <section class="panel console-panel">
+      <div class="console-head"><div class="panel-title"><span class="icon">⌘</span><div><h2>Miner console</h2><p>Recent XMRig output</p></div></div><button id="clearBtn" class="text-btn">Clear view</button></div>
+      <div id="console" class="console" aria-live="polite"><div class="placeholder">Waiting for XMRig output…</div></div>
+    </section>
+    <footer>Runs locally on your Windows PC · XMRig is a separate executable</footer>
+    <div id="toast" class="toast" role="status"></div>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
