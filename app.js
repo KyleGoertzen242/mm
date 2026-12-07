@@ -1,7 +1,7 @@
 
 const $ = id => document.getElementById(id);
 
-const API = "http://127.0.0.1:3000";
+const API = "http://127.0.0.1:3000/api";
 
 const consoleBox = $("console");
 
