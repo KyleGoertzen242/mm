@@ -1,15 +1,24 @@
 
-const $ = id => document.getElementById(id);
+"use strict";
 
+const $ = (id) => document.getElementById(id);
+
+// IMPORTANT: This must point to your Windows PC's local backend,
+// NOT your GitHub Pages website.
 const API = "http://127.0.0.1:3000/api";
 
 const consoleBox = $("console");
 
-let previousLogCount = 0;
-let toastTimer;
 let connected = false;
+let refreshing = false;
+let previousLogCount = 0;
+let toastTimer = null;
+let refreshTimer = null;
 
-// Read the local authorization token from the dashboard.
+// --------------------------------------------------
+// AUTHORIZATION
+// --------------------------------------------------
+
 function getHeaders() {
   const token = $("apiToken")?.value?.trim();
 
@@ -18,48 +27,75 @@ function getHeaders() {
   }
 
   return {
-    "Authorization": `Bearer ${token}`,
+    Authorization: `Bearer ${token}`,
     "Content-Type": "application/json"
   };
 }
 
-// Notifications
+// --------------------------------------------------
+// NOTIFICATIONS
+// --------------------------------------------------
+
 function toast(message) {
-  $("toast").textContent = message;
-  $("toast").classList.add("show");
+  const element = $("toast");
+
+  if (!element) return;
+
+  element.textContent = message;
+  element.classList.add("show");
 
   clearTimeout(toastTimer);
 
   toastTimer = setTimeout(() => {
-    $("toast").classList.remove("show");
+    element.classList.remove("show");
   }, 2800);
 }
 
-// Local backend request
+// --------------------------------------------------
+// API REQUESTS
+// --------------------------------------------------
+
 async function request(endpoint, options = {}) {
-  const response = await fetch(API + endpoint, {
-    ...options,
-    mode: "cors",
-    cache: "no-store",
-    headers: {
-      ...getHeaders(),
-      ...(options.headers || {})
-    }
-  });
+  const url = `${API}${endpoint}`;
+
+  let response;
+
+  try {
+    response = await fetch(url, {
+      ...options,
+      mode: "cors",
+      cache: "no-store",
+      headers: {
+        ...getHeaders(),
+        ...(options.headers || {})
+      }
+    });
+  } catch (error) {
+    throw new Error(
+      "Cannot reach your local backend. Make sure your Node.js server is running at http://127.0.0.1:3000 and allow the browser's local-network access request."
+    );
+  }
 
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
     throw new Error(
-      data.error || `Request failed (${response.status})`
+      data.error || `Backend returned HTTP ${response.status}.`
     );
   }
 
   return data;
 }
 
-// Connect to your Windows PC
+// --------------------------------------------------
+// CONNECTION
+// --------------------------------------------------
+
 async function connect() {
+  const connectBtn = $("connectBtn");
+
+  if (connectBtn) connectBtn.disabled = true;
+
   try {
     await request("/status");
 
@@ -70,72 +106,100 @@ async function connect() {
     await loadConfig();
     await refresh();
 
+    if (refreshTimer) clearInterval(refreshTimer);
+
+    refreshTimer = setInterval(refresh, 2000);
+
   } catch (error) {
     connected = false;
 
     $("statusText").textContent = "Disconnected";
     $("statusDot").className = "dot error";
+    $("runtimeText").textContent = error.message;
+
+    $("startBtn").disabled = true;
+    $("stopBtn").disabled = true;
 
     toast("Connection failed: " + error.message);
+
+  } finally {
+    if (connectBtn) connectBtn.disabled = false;
   }
 }
 
-// Load mining configuration
+// --------------------------------------------------
+// MINING CONFIGURATION
+// --------------------------------------------------
+
 async function loadConfig() {
   try {
-    const c = await request("/config");
+    const config = await request("/config");
 
-    if (c.error) {
-      throw new Error(c.error);
-    }
-
-    $("pool").textContent = c.pool ?? "Unknown";
-    $("algorithm").textContent = c.algorithm ?? "Unknown";
-    $("coin").textContent = c.coin ?? "Unknown";
-    $("rig").textContent = c.rig ?? "Not configured";
+    $("pool").textContent = config.pool ?? "Unknown";
+    $("algorithm").textContent = config.algorithm ?? "Unknown";
+    $("coin").textContent = config.coin ?? "Unknown";
+    $("rig").textContent = config.rig ?? "Not configured";
 
     $("tls").textContent =
-      String(c.tls) === "true" ? "Enabled" : "Disabled";
+      config.tls === true || String(config.tls) === "true"
+        ? "Enabled"
+        : "Disabled";
 
-    $("cpu").textContent = c.cpu ?? "Unknown";
+    $("cpu").textContent = config.cpu ?? "Unknown";
 
   } catch (error) {
-    $("pool").textContent = error.message;
+    $("pool").textContent = "Unavailable";
+    console.error("Configuration error:", error);
   }
 }
 
-// Display miner console output
-function renderLogs(items) {
-  if (!items.length && !previousLogCount) return;
+// --------------------------------------------------
+// MINER LOGS
+// --------------------------------------------------
 
+function renderLogs(items) {
+  if (!Array.isArray(items)) return;
+
+  if (!consoleBox) return;
+
+  // Backend restarted or log history was cleared.
   if (items.length < previousLogCount) {
+    consoleBox.replaceChildren();
+    previousLogCount = 0;
+  }
+
+  if (items.length === 0) {
+    consoleBox.innerHTML =
+      '<div class="placeholder">Waiting for XMRig output…</div>';
+
+    previousLogCount = 0;
+    return;
+  }
+
+  if (consoleBox.querySelector(".placeholder")) {
     consoleBox.replaceChildren();
   }
 
   const fresh = items.slice(previousLogCount);
 
-  if (!items.length) {
-    consoleBox.innerHTML =
-      '<div class="placeholder">Waiting for XMRig output…</div>';
-  } else if (consoleBox.querySelector(".placeholder")) {
-    consoleBox.replaceChildren();
-  }
-
   for (const item of fresh) {
     const line = document.createElement("div");
-
     line.className = "log";
 
     const time = document.createElement("span");
     time.className = "time";
 
+    const timestamp = item.time
+      ? new Date(item.time)
+      : new Date();
+
     time.textContent =
-      `[${new Date(item.time).toLocaleTimeString()}] `;
+      `[${timestamp.toLocaleTimeString()}] `;
 
-    const msg = document.createElement("span");
-    msg.textContent = item.message;
+    const message = document.createElement("span");
+    message.textContent = item.message ?? String(item);
 
-    line.append(time, msg);
+    line.append(time, message);
     consoleBox.appendChild(line);
   }
 
@@ -144,106 +208,162 @@ function renderLogs(items) {
   consoleBox.scrollTop = consoleBox.scrollHeight;
 }
 
-// Refresh miner status and logs
+// --------------------------------------------------
+// STATUS REFRESH
+// --------------------------------------------------
+
 async function refresh() {
-  if (!connected) return;
+  if (!connected || refreshing) return;
+
+  refreshing = true;
 
   try {
-    const s = await request("/status");
+    const status = await request("/status");
 
     $("statusText").textContent =
-      s.running ? "Running" : "Stopped";
+      status.running ? "Running" : "Stopped";
 
     $("statusDot").className =
-      `dot${s.running ? " running" : ""}`;
+      status.running ? "dot running" : "dot";
 
     $("pidText").textContent =
-      s.pid ? `PID ${s.pid}` : "PID —";
+      status.pid ? `PID ${status.pid}` : "PID —";
 
-    $("startBtn").disabled = s.running;
-    $("stopBtn").disabled = !s.running;
+    $("startBtn").disabled = !!status.running;
+    $("stopBtn").disabled = !status.running;
 
     $("runtimeText").textContent =
-      s.running
-        ? `Running for ${s.uptime || 0} seconds`
+      status.running
+        ? `Running for ${status.uptime ?? 0} seconds`
         : "Miner is not running.";
 
-    // Retrieve recent console output
     const logData = await request("/logs");
 
-    renderLogs(logData.logs || []);
+    renderLogs(logData.logs ?? []);
 
   } catch (error) {
     connected = false;
 
     $("statusText").textContent = "Server unavailable";
     $("statusDot").className = "dot error";
-
     $("runtimeText").textContent = error.message;
 
     $("startBtn").disabled = true;
     $("stopBtn").disabled = true;
+
+    if (refreshTimer) {
+      clearInterval(refreshTimer);
+      refreshTimer = null;
+    }
+
+    console.error("Refresh error:", error);
+
+  } finally {
+    refreshing = false;
   }
 }
 
-// Start XMRig
-$("startBtn").addEventListener("click", async () => {
+// --------------------------------------------------
+// START XMRIG
+// --------------------------------------------------
+
+async function startMiner() {
+  if (!connected) {
+    toast("Connect to your local PC first.");
+    return;
+  }
+
   $("startBtn").disabled = true;
 
   try {
     await request("/start", {
       method: "POST",
-      body: "{}"
+      body: JSON.stringify({})
     });
 
     toast("XMRig start request sent.");
 
   } catch (error) {
-    toast(error.message);
+    toast("Start failed: " + error.message);
+
+  } finally {
+    await refresh();
+  }
+}
+
+// --------------------------------------------------
+// STOP XMRIG
+// --------------------------------------------------
+
+async function stopMiner() {
+  if (!connected) {
+    toast("Connect to your local PC first.");
+    return;
   }
 
-  await refresh();
-});
-
-// Stop XMRig
-$("stopBtn").addEventListener("click", async () => {
   $("stopBtn").disabled = true;
 
   try {
     await request("/stop", {
       method: "POST",
-      body: "{}"
+      body: JSON.stringify({})
     });
 
     toast("XMRig stop request sent.");
 
   } catch (error) {
-    toast(error.message);
+    toast("Stop failed: " + error.message);
+
+  } finally {
+    await refresh();
   }
+}
 
-  await refresh();
-});
+// --------------------------------------------------
+// CLEAR CONSOLE
+// --------------------------------------------------
 
-// Clear console display
-$("clearBtn").addEventListener("click", () => {
+function clearConsole() {
+  if (!consoleBox) return;
+
   consoleBox.innerHTML =
     '<div class="placeholder">Console view cleared.</div>';
 
   previousLogCount = 0;
-});
-
-// Connect button
-$("connectBtn")?.addEventListener("click", connect);
-
-// Automatically connect if a token was already entered.
-// Otherwise wait for the user to click Connect.
-if ($("apiToken")?.value?.trim()) {
-  connect();
-} else {
-  $("statusText").textContent = "Awaiting connection";
-  $("runtimeText").textContent =
-    "Enter your local authorization token and connect.";
 }
 
-// Refresh every two seconds
-setInterval(refresh, 2000);
+// --------------------------------------------------
+// EVENT LISTENERS
+// --------------------------------------------------
+
+$("connectBtn")?.addEventListener("click", connect);
+
+$("startBtn")?.addEventListener("click", startMiner);
+
+$("stopBtn")?.addEventListener("click", stopMiner);
+
+$("clearBtn")?.addEventListener("click", clearConsole);
+
+// Allow Enter in the token field to connect.
+$("apiToken")?.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    connect();
+  }
+});
+
+// --------------------------------------------------
+// INITIAL STATE
+// --------------------------------------------------
+
+$("statusText").textContent = "Awaiting connection";
+
+$("runtimeText").textContent =
+  "Enter your local authorization token and connect.";
+
+$("startBtn").disabled = true;
+$("stopBtn").disabled = true;
+
+// Do not automatically connect with an empty token.
+if ($("apiToken")?.value?.trim()) {
+  connect();
+}
