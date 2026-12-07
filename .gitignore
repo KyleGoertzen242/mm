@@ -1,0 +1,4 @@
+node_modules/
+# Keep local miner binary and wallet/pool config out of public Git repositories.
+xmrig.exe
+config.json
