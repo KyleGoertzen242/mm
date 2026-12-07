@@ -3,7 +3,6 @@ const consoleBox = $("console");
 let previousLogCount = 0;
 let toastTimer;
 
-
 function toast(message) {
   $("toast").textContent = message;
   $("toast").classList.add("show");
