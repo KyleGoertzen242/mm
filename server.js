@@ -1,3 +1,4 @@
+
 "use strict";
 
 const express = require("express");
@@ -8,6 +9,7 @@ const http = require("http");
 const { spawn } = require("child_process");
 
 const app = express();
+
 const HOST = "127.0.0.1";
 const PORT = 3000;
 const ALLOWED_ORIGIN = "https://kylegoertzen242.github.io";
@@ -15,7 +17,18 @@ const ALLOWED_ORIGIN = "https://kylegoertzen242.github.io";
 const ROOT = __dirname;
 const CONFIG = path.join(ROOT, "config.json");
 const TOKEN_FILE = path.join(ROOT, ".dashboard-token");
-const XMRIG = path.join(ROOT, "xmrig", process.platform === "win32" ? "xmrig.exe" : "xmrig");
+const XMRIG = path.join(
+  ROOT,
+  "xmrig",
+  process.platform === "win32" ? "xmrig.exe" : "xmrig"
+);
+
+let miner = null;
+let startedAt = null;
+let logs = [];
+let lastExit = null;
+let starting = false;
+let stopping = false;
 
 function loadOrCreateToken() {
   try {
@@ -23,37 +36,43 @@ function loadOrCreateToken() {
       const existing = fs.readFileSync(TOKEN_FILE, "utf8").trim();
       if (/^[a-f0-9]{64}$/i.test(existing)) return existing;
     }
+
     const token = crypto.randomBytes(32).toString("hex");
-    fs.writeFileSync(TOKEN_FILE, token + "\n", { mode: 0o600, flag: "w" });
+    fs.writeFileSync(TOKEN_FILE, token + "\n", { mode: 0o600 });
     return token;
   } catch (error) {
-    console.error("Could not create/read .dashboard-token:", error.message);
+    console.error("Token error:", error.message);
     process.exit(1);
   }
 }
 
 const TOKEN = loadOrCreateToken();
-let miner = null;
-let startedAt = null;
-let logs = [];
-let lastExit = null;
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "10kb" }));
 
 function addLog(stream, message) {
   for (const line of String(message).split(/\r?\n/).filter(Boolean)) {
-    logs.push({ time: new Date().toISOString(), stream, message: line });
+    logs.push({
+      time: new Date().toISOString(),
+      stream,
+      message: line
+    });
   }
-  if (logs.length > 250) logs = logs.slice(-250);
+
+  if (logs.length > 500) {
+    logs = logs.slice(-500);
+  }
 }
 
 function isRunning() {
-  return Boolean(miner && miner.exitCode === null && !miner.killed);
+  return Boolean(miner && miner.exitCode === null);
 }
 
 function allowedHost(req) {
-  return /^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(req.headers.host || "");
+  return /^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(
+    req.headers.host || ""
+  );
 }
 
 function corsAndHost(req, res) {
@@ -61,59 +80,93 @@ function corsAndHost(req, res) {
     res.status(403).json({ error: "Local access only." });
     return false;
   }
+
   const origin = req.headers.origin;
+
   if (origin && origin !== ALLOWED_ORIGIN) {
-    res.status(403).json({ error: "Website origin not authorized." });
+    res.status(403).json({ error: "Unauthorized website origin." });
     return false;
   }
+
   if (origin === ALLOWED_ORIGIN) {
     res.setHeader("Access-Control-Allow-Origin", ALLOWED_ORIGIN);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    res.setHeader(
+      "Access-Control-Allow-Headers",
+      "Authorization, Content-Type"
+    );
     res.setHeader("Access-Control-Allow-Private-Network", "true");
   }
+
   res.setHeader("Cache-Control", "no-store");
   return true;
 }
 
-// Unauthenticated discovery endpoint: reveals only that this local service exists.
+// Local service discovery
 app.get("/health", (req, res) => {
   if (!corsAndHost(req, res)) return;
-  res.json({ online: true, service: "xmrig-local-control" });
+
+  res.json({
+    online: true,
+    service: "xmrig-local-control"
+  });
 });
 
-// Handle browser preflight before authorization.
+// Browser preflight
 app.options(/^\/api\/.*$/, (req, res) => {
   if (!corsAndHost(req, res)) return;
   res.status(204).end();
 });
 
+// Authorization
 app.use("/api", (req, res, next) => {
   if (!corsAndHost(req, res)) return;
-  const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+
+  const supplied = String(
+    req.headers.authorization || ""
+  ).replace(/^Bearer\s+/i, "");
+
   const a = Buffer.from(supplied);
   const b = Buffer.from(TOKEN);
+
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return res.status(401).json({ error: "Invalid authorization token." });
+    return res.status(401).json({
+      error: "Invalid authorization token."
+    });
   }
+
   next();
 });
 
+// Status
 app.get("/api/status", (req, res) => {
   res.json({
     running: isRunning(),
+    starting,
+    stopping,
     pid: isRunning() ? miner.pid : null,
     startedAt,
-    uptime: isRunning() && startedAt ? Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000) : 0,
+    uptime: isRunning() && startedAt
+      ? Math.floor(
+          (Date.now() - new Date(startedAt).getTime()) / 1000
+        )
+      : 0,
     lastExit
   });
 });
 
+// Configuration
 app.get("/api/config", (req, res) => {
   try {
-    const cfg = JSON.parse(fs.readFileSync(CONFIG, "utf8"));
-    const pool = (cfg.pools || []).find(p => p && p.enabled !== false) || {};
+    const cfg = JSON.parse(
+      fs.readFileSync(CONFIG, "utf8")
+    );
+
+    const pool = (cfg.pools || []).find(
+      p => p && p.enabled !== false
+    ) || {};
+
     res.json({
       pool: pool.url || "Not configured",
       algorithm: pool.algo || cfg.algo || "Auto",
@@ -123,124 +176,326 @@ app.get("/api/config", (req, res) => {
       cpu: cfg.cpu?.enabled === false ? "Disabled" : "Enabled"
     });
   } catch {
-    res.status(400).json({ error: "Could not read config.json." });
+    res.status(400).json({
+      error: "Could not read config.json."
+    });
   }
 });
 
-function readXmrigSummary(callback) {
-  let cfg;
-  try { cfg = JSON.parse(fs.readFileSync(CONFIG, "utf8")); }
-  catch { return callback(new Error("Invalid or missing config.json")); }
+// XMRig API summary
+function readXmrigSummary() {
+  return new Promise((resolve, reject) => {
+    let cfg;
 
-  const apiConfig = cfg.http || {};
-  if (apiConfig.enabled !== true) return callback(null, null);
+    try {
+      cfg = JSON.parse(fs.readFileSync(CONFIG, "utf8"));
+    } catch {
+      return reject(new Error("Invalid config.json"));
+    }
 
-  const port = Number(apiConfig.port || 18088);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    return callback(new Error("Invalid XMRig HTTP API port"));
-  }
+    const api = cfg.http || {};
 
-  const headers = {};
-  if (apiConfig["access-token"]) headers.Authorization = `Bearer ${apiConfig["access-token"]}`;
+    if (api.enabled !== true) {
+      return reject(new Error("XMRig HTTP API is disabled"));
+    }
 
-  const request = http.get({ host: "127.0.0.1", port, path: "/2/summary", headers, timeout: 1800 }, response => {
-    let body = "";
-    response.setEncoding("utf8");
-    response.on("data", chunk => body += chunk);
-    response.on("end", () => {
-      if (response.statusCode !== 200) return callback(new Error(`XMRig API returned HTTP ${response.statusCode}`));
-      try { callback(null, JSON.parse(body)); }
-      catch { callback(new Error("XMRig API returned invalid JSON")); }
+    const port = Number(api.port || 18088);
+
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      return reject(new Error("Invalid API port"));
+    }
+
+    const headers = {};
+
+    if (api["access-token"]) {
+      headers.Authorization = `Bearer ${api["access-token"]}`;
+    }
+
+    const request = http.get({
+      host: "127.0.0.1",
+      port,
+      path: "/2/summary",
+      headers,
+      timeout: 2500
+    }, response => {
+      let body = "";
+
+      response.setEncoding("utf8");
+      response.on("data", chunk => body += chunk);
+
+      response.on("end", () => {
+        if (response.statusCode !== 200) {
+          return reject(
+            new Error(`XMRig API HTTP ${response.statusCode}`)
+          );
+        }
+
+        try {
+          resolve(JSON.parse(body));
+        } catch {
+          reject(new Error("Invalid XMRig API response"));
+        }
+      });
     });
+
+    request.on("timeout", () => {
+      request.destroy(new Error("XMRig API timed out"));
+    });
+
+    request.on("error", reject);
   });
-  request.on("timeout", () => request.destroy(new Error("XMRig API timed out")));
-  request.on("error", error => callback(error));
 }
 
-app.get("/api/stats", (req, res) => {
-  if (!isRunning()) return res.json({ available: false });
-  readXmrigSummary((error, summary) => {
-    if (error || !summary) return res.json({ available: false, reason: error?.message || "XMRig HTTP API is disabled" });
+// Mining statistics
+app.get("/api/stats", async (req, res) => {
+  if (!isRunning()) {
+    return res.json({ available: false });
+  }
+
+  try {
+    const summary = await readXmrigSummary();
+
     const total = summary.hashrate?.total;
     const hashrate = Array.isArray(total) ? total[0] : total;
+
+    const good = summary.results?.shares_good;
+    const totalShares = summary.results?.shares_total;
+
     res.json({
       available: true,
-      hashrate: Number.isFinite(hashrate) ? `${hashrate.toFixed(2)} H/s` : "—",
-      accepted: summary.results?. shares_good ?? "—",
-      rejected: summary.results?. shares_total != null && summary.results?.shares_good != null
-        ? Math.max(0, summary.results.shares_total - summary.results.shares_good)
-        : "—"
+      hashrate: Number.isFinite(hashrate)
+        ? `${hashrate.toFixed(2)} H/s`
+        : "—",
+      accepted: good ?? "—",
+      rejected:
+        Number.isFinite(totalShares) && Number.isFinite(good)
+          ? Math.max(0, totalShares - good)
+          : "—"
     });
-  });
-});
 
-app.get("/api/logs", (req, res) => res.json({ logs }));
-
-app.post("/api/start", (req, res) => {
-  if (isRunning()) return res.status(409).json({ error: "XMRig is already running." });
-  if (!fs.existsSync(XMRIG)) return res.status(400).json({ error: `XMRig executable not found: ${XMRIG}` });
-  if (!fs.existsSync(CONFIG)) return res.status(400).json({ error: "config.json not found." });
-
-  let config;
-  try { config = JSON.parse(fs.readFileSync(CONFIG, "utf8")); }
-  catch { return res.status(400).json({ error: "config.json is not valid JSON." }); }
-
-  const validPool = Array.isArray(config.pools) && config.pools.some(pool =>
-    pool && pool.enabled !== false && pool.url && pool.user
-  );
-  if (!validPool) return res.status(400).json({ error: "No enabled mining pool with a URL and wallet/user was found." });
-
-  logs = [];
-  lastExit = null;
-  try {
-    addLog("system", "Starting XMRig...");
-    miner = spawn(XMRIG, ["-c", CONFIG], {
-      cwd: ROOT, windowsHide: true, shell: false, stdio: ["ignore", "pipe", "pipe"]
-    });
-    startedAt = new Date().toISOString();
-    miner.stdout.on("data", chunk => addLog("stdout", chunk));
-    miner.stderr.on("data", chunk => addLog("stderr", chunk));
-    miner.on("error", error => {
-      addLog("system", `XMRig launch error: ${error.message}`);
-      lastExit = { code: null, signal: null, error: error.message, at: new Date().toISOString() };
-      miner = null; startedAt = null;
-    });
-    miner.on("close", (code, signal) => {
-      addLog("system", `XMRig stopped. Exit code: ${code}`);
-      lastExit = { code, signal, at: new Date().toISOString() };
-      miner = null; startedAt = null;
-    });
-    res.json({ success: true, pid: miner.pid, message: "XMRig start requested." });
   } catch (error) {
-    miner = null; startedAt = null;
-    res.status(500).json({ error: error.message });
+    res.json({
+      available: false,
+      reason: error.message
+    });
   }
 });
 
-app.post("/api/stop", (req, res) => {
-  if (!isRunning()) return res.status(409).json({ error: "XMRig is not running." });
-  miner.kill();
-  addLog("system", "Stop signal sent to XMRig.");
-  res.json({ success: true, message: "Stop signal sent." });
+// Console logs
+app.get("/api/logs", (req, res) => {
+  res.json({
+    logs,
+    running: isRunning()
+  });
 });
 
+// Start miner
+app.post("/api/start", (req, res) => {
+  if (starting || isRunning()) {
+    return res.status(409).json({
+      error: "XMRig is already running or starting."
+    });
+  }
+
+  if (stopping) {
+    return res.status(409).json({
+      error: "Wait for XMRig to finish stopping."
+    });
+  }
+
+  if (!fs.existsSync(XMRIG)) {
+    return res.status(400).json({
+      error: `XMRig executable not found: ${XMRIG}`
+    });
+  }
+
+  if (!fs.existsSync(CONFIG)) {
+    return res.status(400).json({
+      error: "config.json not found."
+    });
+  }
+
+  let config;
+
+  try {
+    config = JSON.parse(fs.readFileSync(CONFIG, "utf8"));
+  } catch {
+    return res.status(400).json({
+      error: "Invalid config.json."
+    });
+  }
+
+  const validPool = Array.isArray(config.pools) &&
+    config.pools.some(pool =>
+      pool &&
+      pool.enabled !== false &&
+      pool.url &&
+      pool.user
+    );
+
+  if (!validPool) {
+    return res.status(400).json({
+      error: "No valid enabled mining pool found."
+    });
+  }
+
+  starting = true;
+  logs = [];
+  lastExit = null;
+
+  addLog("system", "Starting XMRig...");
+
+  try {
+    const child = spawn(
+      XMRIG,
+      ["-c", CONFIG],
+      {
+        cwd: ROOT,
+        windowsHide: true,
+        shell: false,
+        stdio: ["ignore", "pipe", "pipe"]
+      }
+    );
+
+    miner = child;
+
+    child.stdout.on("data", chunk => {
+      addLog("stdout", chunk);
+    });
+
+    child.stderr.on("data", chunk => {
+      addLog("stderr", chunk);
+    });
+
+    child.on("spawn", () => {
+      starting = false;
+      startedAt = new Date().toISOString();
+
+      addLog(
+        "system",
+        `XMRig process started. PID: ${child.pid}`
+      );
+    });
+
+    child.on("error", error => {
+      starting = false;
+
+      addLog(
+        "system",
+        `XMRig process error: ${error.message}`
+      );
+
+      lastExit = {
+        code: null,
+        signal: null,
+        error: error.message,
+        at: new Date().toISOString()
+      };
+
+      if (miner === child) {
+        miner = null;
+        startedAt = null;
+      }
+    });
+
+    child.on("close", (code, signal) => {
+      starting = false;
+      stopping = false;
+
+      addLog(
+        "system",
+        `XMRig exited. Code: ${code}, Signal: ${signal}`
+      );
+
+      lastExit = {
+        code,
+        signal,
+        at: new Date().toISOString()
+      };
+
+      if (miner === child) {
+        miner = null;
+        startedAt = null;
+      }
+    });
+
+    res.json({
+      success: true,
+      pid: child.pid,
+      message: "XMRig launch requested."
+    });
+
+  } catch (error) {
+    starting = false;
+    miner = null;
+    startedAt = null;
+
+    res.status(500).json({
+      error: error.message
+    });
+  }
+});
+
+// Stop miner
+app.post("/api/stop", (req, res) => {
+  if (!isRunning()) {
+    return res.status(409).json({
+      error: "XMRig is not running."
+    });
+  }
+
+  stopping = true;
+
+  try {
+    miner.kill();
+
+    addLog(
+      "system",
+      "Stop signal sent by dashboard."
+    );
+
+    res.json({
+      success: true,
+      message: "Stop signal sent."
+    });
+
+  } catch (error) {
+    stopping = false;
+
+    res.status(500).json({
+      error: error.message
+    });
+  }
+});
+
+// Start server
 const server = app.listen(PORT, HOST, () => {
   console.log("\n=================================");
   console.log("       XMRig Local Control");
   console.log("=================================\n");
+
   console.log(`Local server: http://${HOST}:${PORT}`);
-  console.log(`Authorized website: ${ALLOWED_ORIGIN}`);
-  console.log("\nBROWSER PAIRING TOKEN (keep private):\n");
+  console.log(`Website: ${ALLOWED_ORIGIN}`);
+
+  console.log("\nBROWSER PAIRING TOKEN (KEEP PRIVATE):\n");
   console.log(TOKEN);
-  console.log("\nThis token is saved in .dashboard-token and stays the same after restarts.");
-  console.log("Enter it once in your dashboard browser. Keep this terminal open.\n");
+
+  console.log("\nToken saved in .dashboard-token.");
+  console.log("Keep this terminal open while mining.\n");
 });
 
+// Shutdown
 function shutdown() {
   console.log("Shutting down local server...");
-  if (isRunning()) miner.kill();
+
+  if (isRunning()) {
+    miner.kill();
+  }
+
   server.close(() => process.exit(0));
+
   setTimeout(() => process.exit(1), 3000).unref();
 }
+
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
