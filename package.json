@@ -1,0 +1,13 @@
+{
+  "name": "xmrig-local-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local-only dashboard for controlling an XMRig process on your own Windows PC.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
